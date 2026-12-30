@@ -1,37 +1,101 @@
-### Non-local means on GPUs
+# GPU Non-Local Means
 
-The same [CUDA implementation](src/gnlm.cu) denoises individual images and volumes. The examples use a search width of 11, a patch width of 7 and a filtering strength of 10.
+A CUDA implementation of non-local means denoising for 2D images and 3D volumes.
 
-#### 3D GNLM
+## Publication
 
 [3D GNLM: Efficient 3D Non-Local Means Kernel with Nested Reuse Strategies for Embedded GPUs](https://doi.org/10.1145/3744909)<br>
 Xiang Li, Qiong Chang, Yun Li, Jun Miyazaki<br>
-*ACM Transactions on Architecture and Code Optimization (TACO), 22(3), Article 90, 2025*
+*ACM Transactions on Architecture and Code Optimization (TACO)*, 22(3), Article 90, 2025.
 
-Pass equally sized slices in volume order.
+[Efficient Parallel Implementation of Non-Local Means Algorithm on GPU](https://doi.org/10.1145/3725798.3725807)<br>
+Xiang Li, Qiong Chang, Yun Li, Jun Miyazaki<br>
+*17th Workshop on General Purpose Processing Using GPU (GPGPU)*, 55–61, 2025.
+
+## Requirements
+
+- NVIDIA GPU and CUDA Toolkit
+- C++17 compiler and CMake 3.24 or later
+- OpenCV 4 with `core` and `imgcodecs`
+
+## Build
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build --parallel
+```
+
+## Usage
+
+The three numbers specify the search width, patch width and filtering strength.
+
+Single image
+
+```sh
+./build/gnlm 2d 11 7 10 out2d data/512.bmp
+```
+
+Batch of independent images
+
+```sh
+for file in images/*.png; do
+    ./build/gnlm 2d 11 7 10 "results/$(basename "$file" .png)" "$file"
+done
+```
+
+One 3D volume with equal-sized slices in depth order
 
 ```sh
 ./build/gnlm 3d 11 7 10 out3d slice01.png slice02.png slice03.png
 ```
 
-#### 2D NLM
+The program writes one grayscale BMP per slice and an `output.bin` file. The binary file starts with three native `int` values (depth, height, width), followed by `uint8` pixels in slice order.
 
-[Efficient Parallel Implementation of Non-Local Means Algorithm on GPU](https://doi.org/10.1145/3725798.3725807)<br>
-Xiang Li, Qiong Chang, Yun Li, Jun Miyazaki<br>
-*17th Workshop on General Purpose Processing Using GPU (GPGPU), 55–61, 2025*
+## CUDA API
 
-Pass one image to the 2D mode.
+Link against `gnlm_core`. For the default 3D settings, pad each side of all three axes by eight samples using `BORDER_REFLECT_101`. Both buffers are contiguous on the GPU. The output contains one float per voxel.
 
-```sh
-./build/gnlm 2d 11 7 10 out2d image.png
+```cpp
+#include "gnlm.h"
+
+cudaError_t denoise(const std::uint8_t* padded, float* output,
+                    int width, int height, int depth) {
+    gnlm::Config config{width, height, depth};
+    gnlm::launch(padded, output, config);
+    return cudaStreamSynchronize(nullptr);
+}
 ```
 
-#### Build and test
+## Benchmark
 
-Use CMake 3.24 or later, the CUDA Toolkit and a CUDA-capable NVIDIA GPU. Install OpenCV 4 with the core and imgcodecs modules.
+Profile the 2D and 3D kernels with NVIDIA Nsight Systems.
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+nsys profile --trace=cuda --sample=none --stats=true ./build/gnlm 2d 11 7 10 out2d data/512.bmp
+nsys profile --trace=cuda --sample=none --stats=true ./build/gnlm 3d 11 7 10 out3d slice01.png slice02.png slice03.png
+```
+
+## Citation
+
+```bibtex
+@article{li2025gnlm,
+  author    = {Li, Xiang and Chang, Qiong and Li, Yun and Miyazaki, Jun},
+  title     = {{3D GNLM}: Efficient {3D} Non-Local Means Kernel with Nested Reuse Strategies for Embedded {GPUs}},
+  journal   = {ACM Transactions on Architecture and Code Optimization},
+  year      = {2025},
+  volume    = {22},
+  number    = {3},
+  articleno = {90},
+  numpages  = {22},
+  doi       = {10.1145/3744909}
+}
+
+@inproceedings{li2025nlm,
+  author    = {Li, Xiang and Chang, Qiong and Li, Yun and Miyazaki, Jun},
+  title     = {Efficient Parallel Implementation of Non-Local Means Algorithm on {GPU}},
+  booktitle = {Proceedings of the 17th Workshop on General Purpose Processing Using {GPU}},
+  year      = {2025},
+  pages     = {55--61},
+  doi       = {10.1145/3725798.3725807}
+}
 ```
