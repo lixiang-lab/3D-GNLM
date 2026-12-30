@@ -15,19 +15,20 @@ Xiang Li, Qiong Chang, Yun Li, Jun Miyazaki<br>
 ## Requirements
 
 - NVIDIA GPU and CUDA Toolkit
-- C++17 compiler and CMake 3.24 or later
-- OpenCV 4 with `core` and `imgcodecs`
+- C++17 compiler and CMake 3.22 or later
+- OpenCV 4 with `core` and `imgcodecs` for the CLI. Use `-DGNLM_CLI=OFF` to build without OpenCV.
 
 ## Build
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
 ## Usage
 
-The three numbers specify the search width, patch width and filtering strength.
+The three numbers specify the search width (odd, 1–129), patch width (odd, 3–17) and filtering strength. The default `--mode auto` selects a kernel for the GPU and input. Use `--mode os` for the original kernel.
 
 Single image
 
@@ -53,7 +54,7 @@ The program writes one grayscale BMP per slice and an `output.bin` file. The bin
 
 ## CUDA API
 
-Link against `gnlm_core`. For the default 3D settings, pad each side of all three axes by eight samples using `BORDER_REFLECT_101`. Both buffers are contiguous on the GPU. The output contains one float per voxel.
+Link against `gnlm_core`. Pad each side of each spatial axis by `(search + patch - 2) / 2` using `BORDER_REFLECT_101`. For 2D, set `config.volume = false`, use depth 1 and pad only x and y. Both buffers are contiguous on the GPU. The output contains one float per voxel.
 
 ```cpp
 #include "gnlm.h"

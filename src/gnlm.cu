@@ -118,6 +118,8 @@ struct Sum {
     }
 };
 
+#include "tiles.cuh"
+
 template <M mode, bool column, bool volume>
 __global__ void filter(const uint8_t* input, float* out, Config c, int useful, float scale) {
     int lane = threadIdx.x, x0 = blockIdx.x * useful, x = x0 + lane;
@@ -128,7 +130,8 @@ __global__ void filter(const uint8_t* input, float* out, Config c, int useful, f
     const size_t outplane = size_t(c.width) * c.height;
     const size_t diagonal = 1 + pitch + (volume ? plane : 0);
     const bool emit = lane < useful && x < c.width;
-    for (int y0 = (blockIdx.y * warps + threadIdx.y) * rows; y0 < c.height; y0 += gridDim.y * warps * rows) {
+    for (unsigned y0 = (blockIdx.y * warps + threadIdx.y) * rows; y0 < unsigned(c.height);
+         y0 += gridDim.y * warps * rows) {
         Sum sums[rows][volume ? 2 : 1]{};
         auto base = input + z * plane + y0 * pitch;
         auto a = base + (m / 2) * diagonal;
@@ -141,7 +144,7 @@ __global__ void filter(const uint8_t* input, float* out, Config c, int useful, f
                         distance<mode, column, volume, true>(a, b, x, c.width, pitch, plane, n, paired);
 #pragma unroll
                     for (int y = 0; y < rows; ++y) {
-                        if (y0 + y >= c.height)
+                        if (y0 + y >= unsigned(c.height))
                             break;
                         if (y) {
                             size_t off = (y - 1) * pitch;
@@ -157,7 +160,7 @@ __global__ void filter(const uint8_t* input, float* out, Config c, int useful, f
                 }
 #pragma unroll
         for (int y = 0; y < rows; ++y)
-            if (emit && y0 + y < c.height) {
+            if (emit && y0 + y < unsigned(c.height)) {
                 size_t p = z * outplane + size_t(y0 + y) * c.width + x;
                 out[p] = sums[y][0].value / sums[y][0].weight;
                 if (paired)
@@ -203,6 +206,13 @@ void launch(const uint8_t* in, float* out, Config c, cudaStream_t stream) {
     validate(c);
     if (!in || !out)
         throw std::invalid_argument("Null device buffers");
+    if (c.mode == Mode::Auto)
+        c.mode = choose(c);
+    if (c.mode >= Mode::Image && c.mode <= Mode::G4C) {
+        run_tile(in, out, c, stream);
+        check(cudaGetLastError());
+        return;
+    }
     using Fn = decltype(&run<M::OS>);
     static constexpr Fn dispatch[] = {run<M::OS>,     run<M::RS1>,      run<M::RS2>,  run<M::RS3>,
                                       run<M::Prefix>, run<M::Prefix32>, run<M::Group>};

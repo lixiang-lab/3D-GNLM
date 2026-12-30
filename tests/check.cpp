@@ -55,10 +55,16 @@ void test(Config c, int pattern) {
     Device gpu(v, c);
     std::vector<float> actual(raw.size()), first;
     double worst = 0;
-    for (int mode = 0; mode < 7; mode++)
+    int variants = 0;
+    const bool tile = n == 7 || n == 9 || n == 11;
+    for (int mode = 0; mode < int(std::size(names)); mode++)
         for (bool col : {false, true}) {
             c.mode = Mode(mode);
             c.column_first = col;
+            if (c.mode >= Mode::Image &&
+                (!col || (c.mode == Mode::Image ? c.volume : (!c.volume || (!tile && c.mode >= Mode::G4K)))))
+                continue;
+            ++variants;
             check(cudaMemset(gpu.out, 0xff, actual.size() * sizeof(float)));
             launch(gpu.in, gpu.out, c);
             check(cudaMemcpy(actual.data(), gpu.out, actual.size() * sizeof(float), cudaMemcpyDeviceToHost));
@@ -74,7 +80,8 @@ void test(Config c, int pattern) {
                 worst = std::max(worst, error);
             }
         }
-    std::printf("%d,%d,%d,%d,%d,%d,%g,%d,14,%.10g\n", c.volume ? 3 : 2, w, h, d, m, n, c.h, pattern, worst);
+    std::printf("%d,%d,%d,%d,%d,%d,%g,%d,%d,%.10g\n", c.volume ? 3 : 2, w, h, d, m, n, c.h, pattern, variants,
+                worst);
 }
 
 int main() {
@@ -84,9 +91,20 @@ int main() {
         test({33, 9, 2, 3, n}, 1);
         test({37, 13, 1, 3, n, 10, Mode::OS, true, false}, 0);
     }
+    for (int n : {7, 9, 11}) {
+        test({1, 1, 1, 1, n}, 0);
+        test({27, 9, 9, 3, n}, 0);
+        test({7, 5, 3, 11, n}, 0);
+        test({8, 3, 2, 13, n}, 2);
+    }
     test({1, 1, 1, 1, 3}, 0);
     test({32, 8, 4, 3, 17, 95}, 2);
     test({6, 10, 3, 11, 7}, 0);
     test({65, 17, 1, 11, 11, 10, Mode::OS, true, false}, 0);
     test({17, 39, 5, 5, 5}, 0);
+    // Requests above the standard 48 KiB shared memory limit, including
+    // an input tile too large to stage even with the device opt-in limit.
+    test({1, 1, 1, 17, 11}, 0);
+    test({1, 1, 1, 31, 9}, 0);
+    test({1, 1, 1, 129, 3, 10, Mode::OS, true, false}, 0);
 }
